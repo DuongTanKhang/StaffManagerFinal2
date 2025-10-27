@@ -1,9 +1,11 @@
 package Admin;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -18,6 +20,7 @@ import java.util.ArrayList;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -25,6 +28,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
@@ -40,6 +44,7 @@ public class EmployeeAdminPanel extends JPanel {
 	private JButton btnAdd;
 	private JPanel tableCard;
 	private EmployeeFormPanel formPanel;
+	private JScrollPane formScroll;
 
 	private static final Color PRIMARY_BLUE = new Color(25, 118, 210);
 	private static final Color ACCENT_BLUE = new Color(33, 150, 243);
@@ -54,31 +59,33 @@ public class EmployeeAdminPanel extends JPanel {
 		setBackground(BG_LIGHT);
 		setLayout(new BorderLayout(0, 20));
 
-		// Search panel
 		var searchPanel = createSearchPanel();
 		add(searchPanel, BorderLayout.NORTH);
 
-		// Content
 		var contentPanel = new JPanel(new BorderLayout(0, 15));
 		contentPanel.setBackground(BG_LIGHT);
 
-		// Form panel (hidden)
 		formPanel = new EmployeeFormPanel(this::handleFormSave, this::handleFormCancel);
-		formPanel.setVisible(false);
-		contentPanel.add(formPanel, BorderLayout.NORTH);
+		formScroll = new JScrollPane(formPanel);
+		formScroll.setBorder(BorderFactory.createEmptyBorder());
+		formScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		formScroll.getVerticalScrollBar().setUnitIncrement(16);
+		formScroll.setPreferredSize(new Dimension(0, 520));
 
-		// Table panel
 		tableCard = createTableCard();
-		contentPanel.add(tableCard, BorderLayout.CENTER);
 
+		var cardContainer = new JPanel(new CardLayout());
+		cardContainer.add(tableCard, "table");
+		cardContainer.add(formScroll, "form");
+
+		((CardLayout) cardContainer.getLayout()).show(cardContainer, "table");
+		contentPanel.add(cardContainer, BorderLayout.CENTER);
 		add(contentPanel, BorderLayout.CENTER);
 
-		// Action buttons
 		var actionPanel = createActionPanel();
 		add(actionPanel, BorderLayout.SOUTH);
 	}
 
-	// ======================= Search Panel =======================
 	private JPanel createSearchPanel() {
 		JPanel panel = new JPanel() {
 			@Override
@@ -136,7 +143,6 @@ public class EmployeeAdminPanel extends JPanel {
 		return panel;
 	}
 
-	// ======================= Table Panel =======================
 	private JPanel createTableCard() {
 		JPanel card = new JPanel() {
 			@Override
@@ -160,18 +166,15 @@ public class EmployeeAdminPanel extends JPanel {
 		header.setBorder(new EmptyBorder(0, 0, 15, 0));
 
 		String[] cols = {
-				"Mã NV", "Họ tên", "Giới tính", "Ngày sinh",
-				"Chức danh", "Lương", "Ngày vào làm", "Loại hợp đồng",
+				"Mã NV", "Họ tên", "Chức vụ", "Giới tính", "Ngày sinh",
+				"SĐT", "Email", "Lương", "Ngày vào làm", "Trạng thái",
 				"Nhà hàng", "Địa chỉ"
 		};
 
-		var data = loadEmployeeData(""); // load tất cả nhân viên
-
+		var data = loadEmployeeData("");
 		model = new DefaultTableModel(data, cols) {
 			@Override
-			public boolean isCellEditable(int row, int column) {
-				return false;
-			}
+			public boolean isCellEditable(int row, int column) { return false; }
 		};
 
 		tableEmployee = new JTable(model);
@@ -184,7 +187,7 @@ public class EmployeeAdminPanel extends JPanel {
 				var row = tableEmployee.getSelectedRow();
 				if (row != -1) {
 					formPanel.setEditMode(row, getRowData(row));
-					formPanel.setVisible(true);
+					formScroll.setVisible(true);
 					tableCard.setVisible(false);
 					btnAdd.setVisible(false);
 					formPanel.focusNameField();
@@ -203,22 +206,22 @@ public class EmployeeAdminPanel extends JPanel {
 		return card;
 	}
 
-	// ======================= Load dữ liệu từ SQL Server =======================
 	private Object[][] loadEmployeeData(String keyword) {
 		var list = new ArrayList<Object[]>();
 		var sql = """
-				SELECT e.id, e.name, e.gender, e.dob,
-				       c.position, c.salary, c.start_date, c.status AS contract_status,
-				       STRING_AGG(r.name, ', ') AS restaurants,
-				       STRING_AGG(s.street_name, ', ') AS addresses
-				FROM dbo.tbl_Employee e
-				LEFT JOIN dbo.tbl_Contract c ON e.id = c.employee_id
-				LEFT JOIN dbo.tbl_Employee_Restaurant er ON e.id = er.employee_id
-				LEFT JOIN dbo.tbl_Restaurant r ON er.restaurant_id = r.id
-				LEFT JOIN dbo.tbl_Street s ON r.street_id = s.id
-				WHERE e.name LIKE ? OR e.email LIKE ? OR e.phone LIKE ?
-				GROUP BY e.id, e.name, e.gender, e.dob, c.position, c.salary, c.start_date, c.status
-				ORDER BY e.id
+				    SELECT e.id, e.name, e.role, e.gender, e.dob,
+				           e.phone, e.email, c.salary, c.start_date, c.status AS contract_status,
+				           STRING_AGG(r.name, ', ') AS restaurants,
+				           STRING_AGG(s.street_name, ', ') AS addresses
+				    FROM dbo.tbl_Employee e
+				    LEFT JOIN dbo.tbl_Contract c ON e.id = c.employee_id
+				    LEFT JOIN dbo.tbl_Employee_Restaurant er ON e.id = er.employee_id
+				    LEFT JOIN dbo.tbl_Restaurant r ON er.restaurant_id = r.id
+				    LEFT JOIN dbo.tbl_Street s ON r.street_id = s.id
+				    WHERE e.name LIKE ? OR e.email LIKE ? OR e.phone LIKE ?
+				    GROUP BY e.id, e.name, e.role, e.gender, e.dob, e.phone, e.email,
+				             c.salary, c.start_date, c.status
+				    ORDER BY e.id
 				""";
 
 		try (var conn = DBConnection.getConnection();
@@ -231,18 +234,20 @@ public class EmployeeAdminPanel extends JPanel {
 
 			var rs = stmt.executeQuery();
 			while (rs.next()) {
-				var row = new Object[10];
-				row[0] = "NV" + String.format("%03d", rs.getInt("id"));
-				row[1] = rs.getString("name");
-				row[2] = rs.getString("gender");
-				row[3] = rs.getDate("dob");
-				row[4] = rs.getString("position");
-				row[5] = rs.getDouble("salary");
-				row[6] = rs.getDate("start_date");
-				row[7] = rs.getString("contract_status");
-				row[8] = rs.getString("restaurants");
-				row[9] = rs.getString("addresses");
-				list.add(row);
+				list.add(new Object[]{
+						"NV" + String.format("%03d", rs.getInt("id")),
+						rs.getString("name"),
+						rs.getString("role"),
+						rs.getString("gender"),
+						rs.getDate("dob"),
+						rs.getString("phone"),
+						rs.getString("email"),
+						rs.getBigDecimal("salary"),
+						rs.getDate("start_date"),
+						rs.getString("contract_status"),
+						rs.getString("restaurants"),
+						rs.getString("addresses")
+				});
 			}
 		} catch (Exception ex) {
 			ex.printStackTrace();
@@ -251,9 +256,8 @@ public class EmployeeAdminPanel extends JPanel {
 		return list.toArray(new Object[0][]);
 	}
 
-	// ======================= Các hàm hỗ trợ =======================
 	private void setupColumnWidths(JTable table) {
-		int[] widths = {80, 150, 80, 100, 120, 100, 110, 120, 150, 150};
+		int[] widths = {70, 140, 120, 80, 100, 120, 150, 100, 120, 100, 150, 150};
 		var columnModel = table.getColumnModel();
 		for (var i = 0; i < columnModel.getColumnCount(); i++) {
 			columnModel.getColumn(i).setPreferredWidth(widths[i]);
@@ -267,24 +271,26 @@ public class EmployeeAdminPanel extends JPanel {
 		var btnDelete = createButton("Xóa", DANGER_RED, 110);
 		btnDelete.addActionListener(e -> deleteEmployee());
 		var btnContract = createButton("Hợp Đồng", PRIMARY_BLUE, 130);
-		btnContract.addActionListener(e -> manageContract());
 		var btnPDF = createButton("Xuất PDF", TEAL, 120);
+		var btnSchedule = createButton("Lịch Làm", ACCENT_BLUE, 130);
+		btnSchedule.addActionListener(e -> showWorkSchedule());
 		btnPDF.addActionListener(e -> printPDF());
 
 		panel.add(btnDelete);
 		panel.add(btnContract);
+		panel.add(btnSchedule);
 		panel.add(btnPDF);
 		return panel;
 	}
 
-	private JButton createButton(String t, Color c, int w) {
-		JButton b = new JButton(t) {
+	private JButton createButton(String text, Color color, int width) {
+		JButton b = new JButton(text) {
 			@Override
 			protected void paintComponent(Graphics g) {
 				var g2 = (Graphics2D) g;
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setColor(getModel().isPressed() ? c.darker() :
-					getModel().isRollover() ? c.brighter() : c);
+				g2.setColor(getModel().isPressed() ? color.darker() :
+					getModel().isRollover() ? color.brighter() : color);
 				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
 				g2.setColor(Color.WHITE);
 				var fm = g2.getFontMetrics();
@@ -294,7 +300,7 @@ public class EmployeeAdminPanel extends JPanel {
 		};
 		b.setFont(new Font("Segoe UI", Font.BOLD, 13));
 		b.setForeground(Color.WHITE);
-		b.setPreferredSize(new Dimension(w, 38));
+		b.setPreferredSize(new Dimension(width, 38));
 		b.setBorderPainted(false);
 		b.setFocusPainted(false);
 		b.setContentAreaFilled(false);
@@ -303,14 +309,12 @@ public class EmployeeAdminPanel extends JPanel {
 	}
 
 	private void styleTable(JTable t) {
-		// Header
 		var h = t.getTableHeader();
 		h.setFont(new Font("Segoe UI", Font.BOLD, 13));
 		h.setForeground(Color.WHITE);
 		h.setPreferredSize(new Dimension(0, 45));
 		h.setReorderingAllowed(false);
 
-		// Custom renderer
 		TableCellRenderer headerRenderer = new DefaultTableCellRenderer() {
 			@Override
 			public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
@@ -321,14 +325,13 @@ public class EmployeeAdminPanel extends JPanel {
 				lbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
 				lbl.setForeground(Color.WHITE);
 				lbl.setBackground(PRIMARY_BLUE);
-				lbl.setOpaque(true); // <--- bắt buộc phải có để vẽ background
+				lbl.setOpaque(true);
 				lbl.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Color.WHITE));
 				return lbl;
 			}
 		};
 		h.setDefaultRenderer(headerRenderer);
 
-		// Table body
 		t.setFont(new Font("Segoe UI", Font.PLAIN, 13));
 		t.setRowHeight(45);
 		t.setSelectionBackground(new Color(232, 240, 254));
@@ -338,50 +341,39 @@ public class EmployeeAdminPanel extends JPanel {
 		t.setShowHorizontalLines(true);
 		t.setIntercellSpacing(new Dimension(1, 1));
 
-		// Custom cell renderer để căn giữa text
 		var centerRenderer = new DefaultTableCellRenderer();
 		centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
 		for (var i = 0; i < t.getColumnCount(); i++) {
 			t.getColumnModel().getColumn(i).setCellRenderer(centerRenderer);
 		}
-
-		// Đảm bảo repaint ngay lập tức
 		t.getTableHeader().repaint();
 	}
 
-
-	// ======================= Xử lý hành động =======================
+	// ======================= CRUD =======================
 	private void addEmployee() {
-		formPanel.setAddMode(true);
-		formPanel.setVisible(true);
+		formScroll.setVisible(true);
 		tableCard.setVisible(false);
 		btnAdd.setVisible(false);
 		formPanel.focusNameField();
 	}
 
 	private void handleFormSave(ActionEvent e) {
-		var emp = formPanel.getEmployeeData();        // Lấy thông tin từ form
+		var emp = formPanel.getEmployeeData();
 		var restaurantId = formPanel.getSelectedRestaurantId();
 
-		// Validate dữ liệu
 		if (emp.getName().isEmpty() || emp.getPhone().isEmpty() ||
 				emp.getEmail().isEmpty() || emp.getDob() == null) {
-			JOptionPane.showMessageDialog(this, "Vui lòng nhập đầy đủ thông tin!", "Cảnh báo",
-					JOptionPane.WARNING_MESSAGE);
-			formPanel.focusNameField();
+			JOptionPane.showMessageDialog(this, "Vui lòng nhập đầy đủ thông tin!");
 			return;
 		}
 
 		try (var conn = DBConnection.getConnection()) {
-			conn.setAutoCommit(false); // đảm bảo atomic
+			conn.setAutoCommit(false);
+			var sqlDob = new java.sql.Date(emp.getDob().getTime());
 
-			if (formPanel.isEditMode()) { // đang edit
-				int empId = formPanel.getEditingEmployeeId(); // ID của nhân viên đang edit
+			if (formPanel.isEditMode()) {
+				var empId = formPanel.getEditingEmployeeId();
 
-				// Chuyển java.util.Date -> java.sql.Date
-				var sqlDob = new java.sql.Date(emp.getDob().getTime());
-
-				// Update Employee
 				var sqlEmp = "UPDATE tbl_Employee SET name=?, role=?, phone=?, email=?, dob=?, gender=? WHERE id=?";
 				try (var pst = conn.prepareStatement(sqlEmp)) {
 					pst.setString(1, emp.getName());
@@ -394,9 +386,7 @@ public class EmployeeAdminPanel extends JPanel {
 					pst.executeUpdate();
 				}
 
-				// Update Employee_Restaurant: xóa cũ + insert mới
-				try (var pst = conn.prepareStatement(
-						"DELETE FROM tbl_Employee_Restaurant WHERE employee_id=?")) {
+				try (var pst = conn.prepareStatement("DELETE FROM tbl_Employee_Restaurant WHERE employee_id=?")) {
 					pst.setInt(1, empId);
 					pst.executeUpdate();
 				}
@@ -406,14 +396,10 @@ public class EmployeeAdminPanel extends JPanel {
 					pst.setInt(2, restaurantId);
 					pst.executeUpdate();
 				}
-
-			} else { // Insert mới
-				var sqlDob = new java.sql.Date(emp.getDob().getTime());
+			} else {
 				int empId;
-
-				// Insert Employee
-				var sqlInsertEmp = "INSERT INTO tbl_Employee (name, role, phone, email, dob, gender) VALUES (?,?,?,?,?,?)";
-				try (var pst = conn.prepareStatement(sqlInsertEmp, java.sql.Statement.RETURN_GENERATED_KEYS)) {
+				var sqlInsert = "INSERT INTO tbl_Employee (name, role, phone, email, dob, gender) VALUES (?,?,?,?,?,?)";
+				try (var pst = conn.prepareStatement(sqlInsert, java.sql.Statement.RETURN_GENERATED_KEYS)) {
 					pst.setString(1, emp.getName());
 					pst.setString(2, emp.getRole());
 					pst.setString(3, emp.getPhone());
@@ -421,15 +407,13 @@ public class EmployeeAdminPanel extends JPanel {
 					pst.setDate(5, sqlDob);
 					pst.setString(6, emp.getGender());
 					pst.executeUpdate();
-
 					var rs = pst.getGeneratedKeys();
 					rs.next();
 					empId = rs.getInt(1);
 				}
 
-				// Insert Employee_Restaurant
-				var sqlER = "INSERT INTO tbl_Employee_Restaurant (employee_id, restaurant_id) VALUES (?,?)";
-				try (var pst = conn.prepareStatement(sqlER)) {
+				try (var pst = conn.prepareStatement(
+						"INSERT INTO tbl_Employee_Restaurant (employee_id, restaurant_id) VALUES (?,?)")) {
 					pst.setInt(1, empId);
 					pst.setInt(2, restaurantId);
 					pst.executeUpdate();
@@ -439,24 +423,16 @@ public class EmployeeAdminPanel extends JPanel {
 			conn.commit();
 			JOptionPane.showMessageDialog(this, "Lưu thành công!");
 			reloadTable();
-
-			// Reset form
-			formPanel.setAddMode(true);
-			formPanel.setVisible(false);
-			tableCard.setVisible(true);
-			btnAdd.setVisible(true);
+			handleFormCancel(null);
 
 		} catch (Exception ex) {
 			ex.printStackTrace();
-			JOptionPane.showMessageDialog(this, "Lỗi lưu dữ liệu: " + ex.getMessage(), "Lỗi",
-					JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(this, "Lỗi lưu dữ liệu: " + ex.getMessage());
 		}
 	}
 
-
-
 	private void handleFormCancel(ActionEvent e) {
-		formPanel.setVisible(false);
+		formScroll.setVisible(false);
 		tableCard.setVisible(true);
 		btnAdd.setVisible(true);
 	}
@@ -480,26 +456,23 @@ public class EmployeeAdminPanel extends JPanel {
 	private void deleteEmployee() {
 		var row = tableEmployee.getSelectedRow();
 		if (row == -1) {
-			JOptionPane.showMessageDialog(this, "Vui lòng chọn nhân viên cần xóa!");
+			JOptionPane.showMessageDialog(this, "Chọn nhân viên cần xóa!");
 			return;
 		}
 		if (JOptionPane.showConfirmDialog(this, "Xóa nhân viên này?", "Xác nhận",
 				JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
-			model.removeRow(row);
-			JOptionPane.showMessageDialog(this, "Đã xóa nhân viên (demo).");
-		}
-	}
-
-	private void manageContract() {
-		JOptionPane.showMessageDialog(this, "Chức năng quản lý hợp đồng (demo)");
-	}
-
-	private void printPDF() {
-		try {
-			tableEmployee.print();
-			JOptionPane.showMessageDialog(this, "Xuất PDF thành công!");
-		} catch (Exception ex) {
-			JOptionPane.showMessageDialog(this, "Lỗi xuất PDF: " + ex.getMessage());
+			var idStr = (String) model.getValueAt(row, 0);
+			var id = Integer.parseInt(idStr.replace("NV", ""));
+			try (var conn = DBConnection.getConnection();
+					var pst = conn.prepareStatement("DELETE FROM tbl_Employee WHERE id=?")) {
+				pst.setInt(1, id);
+				pst.executeUpdate();
+				JOptionPane.showMessageDialog(this, "Xóa nhân viên thành công!");
+				reloadTable();
+			} catch (Exception ex) {
+				ex.printStackTrace();
+				JOptionPane.showMessageDialog(this, "Lỗi khi xóa: " + ex.getMessage());
+			}
 		}
 	}
 
@@ -510,4 +483,34 @@ public class EmployeeAdminPanel extends JPanel {
 			model.addRow(row);
 		}
 	}
+
+	private void printPDF() {
+		JOptionPane.showMessageDialog(this, "Tính năng xuất PDF đang được phát triển!");
+	}
+	private void showWorkSchedule() {
+		var row = tableEmployee.getSelectedRow();
+		if (row == -1) {
+			JOptionPane.showMessageDialog(this, "Vui lòng chọn nhân viên để xem lịch làm!");
+			return;
+		}
+
+		var empCode = model.getValueAt(row, 0).toString();
+		var empId = Integer.parseInt(empCode.replaceAll("\\D", ""));
+		var empName = model.getValueAt(row, 1).toString();
+
+		var dialog = new JDialog(SwingUtilities.getWindowAncestor(this),
+				"Lịch Làm Việc Trong Tuần - " + empName,
+				Dialog.ModalityType.APPLICATION_MODAL);
+		dialog.setSize(760, 420);
+		dialog.setLocationRelativeTo(this);
+		dialog.setLayout(new BorderLayout());
+
+		var panel = new EmployeeWorkSchedulePanel(empId);
+		dialog.add(panel, BorderLayout.CENTER);
+
+		dialog.setVisible(true);
+	}
+
+
 }
+

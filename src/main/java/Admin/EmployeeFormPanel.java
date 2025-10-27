@@ -26,6 +26,7 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.border.EmptyBorder;
 
@@ -88,20 +89,29 @@ public class EmployeeFormPanel extends JPanel {
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		gbc.insets = new Insets(8, 5, 8, 10);
 
-		String[] fieldNames = {"Mã NV", "Họ Tên", "Ngày sinh", "Chức vụ", "Email", "Giới tính", "Điện thoại", "Nhà hàng"};
+		String[] fieldNames = {
+				"Mã NV", "Họ Tên", "Ngày sinh", "Giới tính",
+				"Chức vụ", "Email", "Điện thoại", "Lương",
+				"Ngày vào làm", "Loại hợp đồng", "Nhà hàng"
+		};
+
 		for (var i = 0; i < fieldNames.length; i++) {
-			gbc.gridx = (i % 6) * 2;
-			gbc.gridy = i / 6;
+			gbc.gridx = 0;
+			gbc.gridy = i;
 			form.add(label(fieldNames[i]), gbc);
 
-			gbc.gridx = gbc.gridx + 1;
+			gbc.gridx = 1;
 			JComponent comp;
+
 			switch (fieldNames[i]) {
+			case "Giới tính":
+				comp = combo(new String[]{"Nam", "Nữ", "Khác"});
+				break;
 			case "Chức vụ":
 				comp = combo(new String[]{"Phục vụ", "Thu ngân", "Đầu bếp", "Quản lý", "Bảo vệ"});
 				break;
-			case "Giới tính":
-				comp = combo(new String[]{"Nam", "Nữ", "Khác"});
+			case "Loại hợp đồng":
+				comp = combo(new String[]{"Full-time", "Part-time"});
 				break;
 			case "Nhà hàng":
 				var cb = new JComboBox<String>();
@@ -109,7 +119,7 @@ public class EmployeeFormPanel extends JPanel {
 				comp = cb;
 				break;
 			default:
-				comp = field(fieldNames[i].equals("Ngày sinh") ? "01/01/1990" : "", 150);
+				comp = field("", 180);
 				if (fieldNames[i].equals("Mã NV")) {
 					comp.setEnabled(false);
 				}
@@ -119,7 +129,14 @@ public class EmployeeFormPanel extends JPanel {
 			fields.put(fieldNames[i], comp);
 		}
 
-		card.add(form, BorderLayout.CENTER);
+		// ✅ Thêm scroll để form dài có thể cuộn được
+		var scroll = new JScrollPane(form);
+		scroll.setBorder(BorderFactory.createEmptyBorder());
+		scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		scroll.getVerticalScrollBar().setUnitIncrement(16);
+		scroll.getVerticalScrollBar().setPreferredSize(new Dimension(10, 0));
+
+		card.add(scroll, BorderLayout.CENTER);
 
 		var btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
 		btnPanel.setBackground(CARD_WHITE);
@@ -144,12 +161,20 @@ public class EmployeeFormPanel extends JPanel {
 		f.setFont(new Font("Segoe UI", Font.PLAIN, 13));
 		f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
 				new EmptyBorder(8, 12, 8, 12)));
-		f.setPreferredSize(new Dimension(w, 38));
+		f.setPreferredSize(new Dimension(w, 36));
 		return f;
 	}
 
+	public boolean isEditMode() {
+		return !isAddMode;
+	}
+
+	public int getEditingEmployeeId() {
+		return editingEmployeeId;
+	}
+
 	private JComboBox<String> combo(String[] items) {
-		var c = new JComboBox<String>(items);
+		var c = new JComboBox<>(items);
 		c.setFont(new Font("Segoe UI", Font.PLAIN, 13));
 		c.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
 				new EmptyBorder(5, 8, 5, 8)));
@@ -164,8 +189,8 @@ public class EmployeeFormPanel extends JPanel {
 			protected void paintComponent(Graphics g) {
 				var g2 = (Graphics2D) g;
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setColor(getModel().isPressed() ? color.darker() :
-					getModel().isRollover() ? color.brighter() : color);
+				g2.setColor(getModel().isPressed() ? color.darker()
+						: getModel().isRollover() ? color.brighter() : color);
 				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
 				g2.setColor(Color.WHITE);
 				var fm = g2.getFontMetrics();
@@ -189,14 +214,6 @@ public class EmployeeFormPanel extends JPanel {
 		((JTextField) fields.get("Mã NV")).setText("Auto");
 	}
 
-	public boolean isEditMode() {
-		return !isAddMode;
-	}
-
-	public int getEditingEmployeeId() {
-		return editingEmployeeId;
-	}
-
 	public void focusNameField() {
 		fields.get("Họ Tên").requestFocus();
 	}
@@ -205,19 +222,17 @@ public class EmployeeFormPanel extends JPanel {
 		var emp = new Employee();
 		emp.setName(((JTextField) fields.get("Họ Tên")).getText());
 		try {
-			emp.setDob(new SimpleDateFormat("dd/MM/yyyy").parse(((JTextField) fields.get("Ngày sinh")).getText()));
+			var utilDate = new SimpleDateFormat("dd/MM/yyyy")
+					.parse(((JTextField) fields.get("Ngày sinh")).getText());
+			emp.setDob(new java.sql.Date(utilDate.getTime())); // ← chuyển sang sql.Date
 		} catch (Exception ex) {
-			emp.setDob(new Date());
+			emp.setDob(new java.sql.Date(System.currentTimeMillis()));
 		}
 		emp.setRole((String) ((JComboBox<?>) fields.get("Chức vụ")).getSelectedItem());
 		emp.setEmail(((JTextField) fields.get("Email")).getText());
 		emp.setGender((String) ((JComboBox<?>) fields.get("Giới tính")).getSelectedItem());
 		emp.setPhone(((JTextField) fields.get("Điện thoại")).getText());
 		return emp;
-	}
-
-	public int getSelectedRowForEdit() {
-		return selectedRowForEdit;
 	}
 
 	public int getSelectedRestaurantId() {
@@ -239,54 +254,96 @@ public class EmployeeFormPanel extends JPanel {
 
 	public void setEditMode(int row, Object[] rowData) {
 		try {
+			// ID đang chỉnh sửa
 			editingEmployeeId = Integer.parseInt(rowData[0].toString().replaceAll("[^0-9]", ""));
+			((JTextField) fields.get("Mã NV")).setText(rowData[0].toString());
 		} catch (Exception e) {
 			editingEmployeeId = -1;
 		}
 
+		// Họ tên
 		((JTextField) fields.get("Họ Tên")).setText(rowData[1] != null ? rowData[1].toString() : "");
 
+		// Chức vụ
+		var roleCb = (JComboBox<String>) fields.get("Chức vụ");
+		var role = rowData[2] != null ? rowData[2].toString().trim() : "";
+		if (existsInCombo(roleCb, role)) {
+			roleCb.setSelectedItem(role);
+		} else if (roleCb.getItemCount() > 0) {
+			roleCb.setSelectedIndex(0);
+		}
+
+		// Giới tính
+		var genderCb = (JComboBox<String>) fields.get("Giới tính");
+		var gender = rowData[3] != null ? rowData[3].toString().trim() : "";
+		if (existsInCombo(genderCb, gender)) {
+			genderCb.setSelectedItem(gender);
+		} else if (genderCb.getItemCount() > 0) {
+			genderCb.setSelectedIndex(0);
+		}
+
+		// Ngày sinh
 		try {
 			Date dob = null;
-			if (rowData[3] instanceof Date) {
-				dob = (Date) rowData[3];
-			} else if (rowData[3] instanceof String) {
-				dob = new SimpleDateFormat("yyyy-MM-dd").parse((String) rowData[3]);
+			if (rowData[4] instanceof java.sql.Date) {
+				dob = (java.sql.Date) rowData[4];
+			} else if (rowData[4] instanceof String && !rowData[4].toString().isBlank()) {
+				dob = new SimpleDateFormat("yyyy-MM-dd").parse((String) rowData[4]);
 			}
-			((JTextField) fields.get("Ngày sinh")).setText(
-					dob != null ? new SimpleDateFormat("dd/MM/yyyy").format(dob) : "01/01/1990"
-					);
+			((JTextField) fields.get("Ngày sinh"))
+			.setText(dob != null ? new SimpleDateFormat("dd/MM/yyyy").format(dob) : "");
 		} catch (Exception ex) {
-			((JTextField) fields.get("Ngày sinh")).setText("01/01/1990");
+			((JTextField) fields.get("Ngày sinh")).setText("");
 		}
 
-		((JComboBox<String>) fields.get("Chức vụ"))
-		.setSelectedItem(rowData[4] != null ? rowData[4].toString() : "");
-		((JTextField) fields.get("Email")).setText(rowData[5] != null ? rowData[5].toString() : "");
+		// Điện thoại
+		((JTextField) fields.get("Điện thoại")).setText(rowData[5] != null ? rowData[5].toString() : "");
 
-		// --- Giới tính ---
-		var gender = rowData[2] != null ? rowData[2].toString() : "";
-		var genderCb = (JComboBox<String>) fields.get("Giới tính");
-		if (!existsInCombo(genderCb, gender) && !gender.isEmpty()) {
-			genderCb.addItem(gender);
+		// Email
+		((JTextField) fields.get("Email")).setText(rowData[6] != null ? rowData[6].toString() : "");
+
+		// Lương
+		((JTextField) fields.get("Lương"))
+		.setText(rowData[7] != null ? rowData[7].toString() : "");
+
+		// Ngày vào làm
+		try {
+			Date startDate = null;
+			if (rowData[8] instanceof java.sql.Date) {
+				startDate = (java.sql.Date) rowData[8];
+			} else if (rowData[8] instanceof String && !rowData[8].toString().isBlank()) {
+				startDate = new SimpleDateFormat("yyyy-MM-dd").parse((String) rowData[8]);
+			}
+			((JTextField) fields.get("Ngày vào làm"))
+			.setText(startDate != null ? new SimpleDateFormat("dd/MM/yyyy").format(startDate) : "");
+		} catch (Exception ex) {
+			((JTextField) fields.get("Ngày vào làm")).setText("");
 		}
-		genderCb.setSelectedItem(gender);
 
-		// --- Điện thoại ---
-		((JTextField) fields.get("Điện thoại"))
-		.setText(rowData[6] != null ? rowData[6].toString() : "");
+		// Loại hợp đồng
+		var contractCb = (JComboBox<String>) fields.get("Loại hợp đồng");
+		var contract = rowData[9] != null ? rowData[9].toString().trim() : "";
+		if (existsInCombo(contractCb, contract)) {
+			contractCb.setSelectedItem(contract);
+		} else if (contractCb.getItemCount() > 0) {
+			contractCb.setSelectedIndex(0);
+		}
 
-		// --- Nhà hàng ---
-		var restaurant = rowData[8] != null ? rowData[8].toString() : "";
+		// Nhà hàng
 		var restCb = (JComboBox<String>) fields.get("Nhà hàng");
-		if (!existsInCombo(restCb, restaurant) && !restaurant.isEmpty()) {
-			restCb.addItem(restaurant);
+		var restaurant = rowData[10] != null ? rowData[10].toString().trim() : "";
+		if (existsInCombo(restCb, restaurant)) {
+			restCb.setSelectedItem(restaurant);
+		} else if (restCb.getItemCount() > 0) {
+			restCb.setSelectedIndex(0);
 		}
-		restCb.setSelectedItem(restaurant);
 
+		// Chế độ edit
 		isAddMode = false;
 		selectedRowForEdit = row;
 	}
+
+
 
 
 	private boolean existsInCombo(JComboBox<?> cb, String value) {
@@ -316,8 +373,7 @@ public class EmployeeFormPanel extends JPanel {
 			saveListener.actionPerformed(
 					new ActionEvent(new Object[]{emp, restaurantId},
 							ActionEvent.ACTION_PERFORMED,
-							isAddMode ? "add" : "update")
-					);
+							isAddMode ? "add" : "update"));
 		}
 	}
 
@@ -353,4 +409,6 @@ public class EmployeeFormPanel extends JPanel {
 		}
 		((JTextField) fields.get("Ngày sinh")).setText("01/01/1990");
 	}
+
+
 }

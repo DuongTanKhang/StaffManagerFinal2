@@ -10,6 +10,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
+import java.sql.PreparedStatement;
 import java.text.MessageFormat;
 
 import javax.swing.BorderFactory;
@@ -25,10 +26,9 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
+import com.example.swingapp.util.DBConnection;
+
 public class ShiftAdminPanel extends JPanel {
-	/**
-	 *
-	 */
 	private static final long serialVersionUID = 1L;
 	private DefaultTableModel model;
 	private JTable table;
@@ -128,17 +128,16 @@ public class ShiftAdminPanel extends JPanel {
 		header.setForeground(PRIMARY_BLUE);
 		header.setBorder(new EmptyBorder(0, 0, 12, 0));
 
-		String[] cols = { "ID", "Tên Ca", "Giờ Bắt Đầu", "Giờ Kết Thúc" };
-		Object[][] data = { { 1, "Ca Sáng", "08:00", "16:00" }, { 2, "Ca Chiều", "14:00", "22:00" },
-				{ 3, "Ca Đêm", "22:00", "06:00" } };
-		model = new DefaultTableModel(data, cols) {
+		model = new DefaultTableModel(new String[] { "Tên Ca", "Giờ Bắt Đầu", "Giờ Kết Thúc" }, 0) {
 			@Override
 			public boolean isCellEditable(int r, int c) {
 				return false;
 			}
 		};
+
 		table = new JTable(model);
 		styleTable(table);
+		loadShiftTable();
 
 		table.addMouseListener(new java.awt.event.MouseAdapter() {
 			@Override
@@ -253,14 +252,55 @@ public class ShiftAdminPanel extends JPanel {
 		return d;
 	}
 
+	private void loadShiftTable() {
+		try (var conn = DBConnection.getConnection()) {
+			var sql = "SELECT TOP (1000) id, shift_name, start_time, end_time FROM tbl_Shift ORDER BY id";
+			try (var stmt = conn.prepareStatement(sql)) {
+				var rs = stmt.executeQuery();
+				model.setRowCount(0);
+				while (rs.next()) {
+					Object[] row = {
+							rs.getString("shift_name"),
+							rs.getString("start_time"),
+							rs.getString("end_time")
+					};
+					model.addRow(row);
+				}
+			}
+		} catch (Exception ex) {
+			ex.printStackTrace();
+			JOptionPane.showMessageDialog(this, "Lỗi load dữ liệu: " + ex.getMessage(),
+					"Lỗi", JOptionPane.ERROR_MESSAGE);
+		}
+	}
+
 	private void search() {
 		var q = txtSearch.getText().trim();
-		if (q.isEmpty()) {
-			JOptionPane.showMessageDialog(this, "Vui lòng nhập từ khóa tìm kiếm!", "Thông Báo",
-					JOptionPane.WARNING_MESSAGE);
-		} else {
-			JOptionPane.showMessageDialog(this, "Đang tìm: " + q + " (demo)", "Tìm Kiếm",
-					JOptionPane.INFORMATION_MESSAGE);
+		if (q.isEmpty() || q.equals("Tìm kiếm ca làm...")) {
+			loadShiftTable();
+			return;
+		}
+
+		try (var conn = DBConnection.getConnection()) {
+			var sql = "SELECT TOP (1000) id, shift_name, start_time, end_time FROM tbl_Shift WHERE shift_name LIKE ? ORDER BY id";
+			try (var stmt = conn.prepareStatement(sql)) {
+				stmt.setString(1, "%" + q + "%");
+				var rs = stmt.executeQuery();
+				model.setRowCount(0);
+				while (rs.next()) {
+					Object[] row = {
+							rs.getInt("id"),
+							rs.getString("shift_name"),
+							rs.getString("start_time"),
+							rs.getString("end_time")
+					};
+					model.addRow(row);
+				}
+			}
+		} catch (Exception ex) {
+			ex.printStackTrace();
+			JOptionPane.showMessageDialog(this, "Lỗi tìm kiếm: " + ex.getMessage(),
+					"Lỗi", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
@@ -276,10 +316,21 @@ public class ShiftAdminPanel extends JPanel {
 		if (r != -1) {
 			var cf = JOptionPane.showConfirmDialog(this, "Xóa ca làm này?", "Xác nhận", JOptionPane.YES_NO_OPTION);
 			if (cf == JOptionPane.YES_OPTION) {
-				model.removeRow(r);
-				formPanel.setVisible(false);
-				btnAdd.setVisible(true);
-				JOptionPane.showMessageDialog(this, "Đã xóa thành công!", "Thông Báo", JOptionPane.INFORMATION_MESSAGE);
+				var id = (int) model.getValueAt(r, 0);
+				try (var conn = DBConnection.getConnection()) {
+					var sql = "DELETE FROM tbl_Shift WHERE id = ?";
+					try (var stmt = conn.prepareStatement(sql)) {
+						stmt.setInt(1, id);
+						stmt.executeUpdate();
+					}
+					model.removeRow(r);
+					formPanel.setVisible(false);
+					btnAdd.setVisible(true);
+					JOptionPane.showMessageDialog(this, "Đã xóa thành công!", "Thông Báo", JOptionPane.INFORMATION_MESSAGE);
+				} catch (Exception ex) {
+					ex.printStackTrace();
+					JOptionPane.showMessageDialog(this, "Lỗi xóa: " + ex.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
+				}
 			}
 		} else {
 			JOptionPane.showMessageDialog(this, "Chọn dòng cần xóa!", "Cảnh Báo", JOptionPane.WARNING_MESSAGE);
@@ -301,19 +352,51 @@ public class ShiftAdminPanel extends JPanel {
 		var cmd = e.getActionCommand();
 		var data = formPanel.getFormData();
 		if ("add".equals(cmd)) {
-			var newId = model.getRowCount() + 1;
-			data[0] = newId;
-			model.addRow(data);
-			JOptionPane.showMessageDialog(this, "Thêm ca làm thành công!", "Thành Công",
-					JOptionPane.INFORMATION_MESSAGE);
+			// Thêm vào DB
+			try (var conn = DBConnection.getConnection()) {
+				var sql = "INSERT INTO tbl_Shift (shift_name, start_time, end_time) VALUES (?, ?, ?)";
+				try (var stmt = conn.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
+					stmt.setString(1, (String) data[1]);
+					stmt.setString(2, (String) data[2]);
+					stmt.setString(3, (String) data[3]);
+					stmt.executeUpdate();
+
+					var rs = stmt.getGeneratedKeys();
+					if (rs.next()) {
+						data[0] = rs.getInt(1); // Lấy ID mới
+					}
+				}
+				model.addRow(data);
+				JOptionPane.showMessageDialog(this, "Thêm ca làm thành công!", "Thành Công",
+						JOptionPane.INFORMATION_MESSAGE);
+			} catch (Exception ex) {
+				ex.printStackTrace();
+				JOptionPane.showMessageDialog(this, "Lỗi thêm ca làm: " + ex.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
+			}
 		} else {
+			// Cập nhật DB
 			var r = formPanel.getEditingRow();
 			if (r != -1) {
-				for (var i = 1; i < model.getColumnCount(); i++) {
-					model.setValueAt(data[i], r, i);
+				var id = (int) model.getValueAt(r, 0);
+				try (var conn = DBConnection.getConnection()) {
+					var sql = "UPDATE tbl_Shift SET shift_name = ?, start_time = ?, end_time = ? WHERE id = ?";
+					try (var stmt = conn.prepareStatement(sql)) {
+						stmt.setString(1, (String) data[1]);
+						stmt.setString(2, (String) data[2]);
+						stmt.setString(3, (String) data[3]);
+						stmt.setInt(4, id);
+						stmt.executeUpdate();
+					}
+					for (var i = 1; i < model.getColumnCount(); i++) {
+						model.setValueAt(data[i], r, i);
+					}
+					JOptionPane.showMessageDialog(this, "Cập nhật thành công!", "Thành Công",
+							JOptionPane.INFORMATION_MESSAGE);
+				} catch (Exception ex) {
+					ex.printStackTrace();
+					JOptionPane.showMessageDialog(this, "Lỗi cập nhật ca làm: " + ex.getMessage(), "Lỗi",
+							JOptionPane.ERROR_MESSAGE);
 				}
-				JOptionPane.showMessageDialog(this, "Cập nhật thành công!", "Thành Công",
-						JOptionPane.INFORMATION_MESSAGE);
 			}
 		}
 		formPanel.setVisible(false);

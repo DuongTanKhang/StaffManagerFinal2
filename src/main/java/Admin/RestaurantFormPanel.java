@@ -1,7 +1,5 @@
-// RestaurantFormPanel.java (New separate file for form)
 package Admin;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -18,226 +16,125 @@ import java.awt.event.ActionListener;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.border.EmptyBorder;
 
+import com.example.swingapp.model.Street;
+import com.example.swingapp.util.DBConnection;
+
 public class RestaurantFormPanel extends JPanel {
-	/**
-	 *
-	 */
 	private static final long serialVersionUID = 1L;
-	// Form fields
+
 	private JTextField txtID;
 	private JTextField txtName;
-	private JTextField txtStreet;
-
-	// Buttons
+	private JComboBox<Street> cmbStreet;
 	private JButton btnSave;
 	private JButton btnCancel;
 
-	// Callbacks
-	private ActionListener saveListener;
-	private ActionListener cancelListener;
 	private boolean isAddMode = true;
 	private int selectedRowForEdit = -1;
 
-	// Modern Color Palette
-	private static final Color PRIMARY_BLUE = new Color(25, 118, 210);
+	private ActionListener saveCallback;
+	private ActionListener cancelCallback;
+
+	// Modern colors
+	private static final Color BG_LIGHT = new Color(250, 251, 255);
 	private static final Color CARD_WHITE = new Color(255, 255, 255);
-	private static final Color TEXT_PRIMARY = new Color(33, 33, 33);
-	private static final Color BORDER_COLOR = new Color(224, 235, 250);
-	private static final Color SUCCESS_GREEN = new Color(76, 175, 80);
+	private static final Color PRIMARY_BLUE = new Color(25, 118, 210);
+	private static final Color ACCENT_BLUE = new Color(33, 150, 243);
 	private static final Color DANGER_RED = new Color(244, 67, 54);
+	private static final Color BORDER_COLOR = new Color(224, 235, 250);
+	private static final Color TEXT_PRIMARY = new Color(33, 33, 33);
 
 	public RestaurantFormPanel(ActionListener saveCallback, ActionListener cancelCallback) {
-		saveListener = saveCallback;
-		cancelListener = cancelCallback;
-		initComponents();
-	}
+		this.saveCallback = saveCallback;
+		this.cancelCallback = cancelCallback;
 
-	private void initComponents() {
+		setLayout(new GridBagLayout());
 		setOpaque(false);
-		setLayout(new BorderLayout());
 		setBorder(new EmptyBorder(20, 25, 20, 25));
 
-		// Card background
-		JPanel cardPanel = new JPanel() {
-			@Override
-			protected void paintComponent(Graphics g) {
-				super.paintComponent(g);
-				var g2d = (Graphics2D) g;
-				g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-				g2d.setColor(new Color(0, 0, 0, 8));
-				g2d.fillRoundRect(2, 2, getWidth() - 4, getHeight() - 4, 15, 15);
-
-				g2d.setColor(CARD_WHITE);
-				g2d.fillRoundRect(0, 0, getWidth(), getHeight(), 15, 15);
-			}
-		};
-		cardPanel.setOpaque(false);
-		cardPanel.setLayout(new BorderLayout());
-
-		// Header
-		var headerLabel = new JLabel("THÔNG TIN NHÀ HÀNG");
-		headerLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
-		headerLabel.setForeground(PRIMARY_BLUE);
-		headerLabel.setBorder(new EmptyBorder(0, 0, 15, 0));
-		cardPanel.add(headerLabel, BorderLayout.NORTH);
-
-		// Form Panel
-		var formPanel = new JPanel(new GridBagLayout());
-		formPanel.setBackground(CARD_WHITE);
 		var gbc = new GridBagConstraints();
+		gbc.insets = new Insets(10, 10, 10, 10);
 		gbc.fill = GridBagConstraints.HORIZONTAL;
-		gbc.insets = new Insets(8, 5, 8, 15);
 
-		// Row 1: ID
+		// ID
 		gbc.gridx = 0;
 		gbc.gridy = 0;
-		gbc.weightx = 0;
-		formPanel.add(createFieldLabel("ID:"), gbc);
+		add(createLabel("ID:"), gbc);
 
 		gbc.gridx = 1;
-		gbc.weightx = 0.3;
-		txtID = createStyledTextField("Auto", 120);
-		formPanel.add(txtID, gbc);
+		txtID = createTextField(200);
+		add(txtID, gbc);
 
-		// Row 2: Name
+		// Name
 		gbc.gridx = 0;
 		gbc.gridy = 1;
-		gbc.weightx = 0;
-		formPanel.add(createFieldLabel("Tên Nhà Hàng:"), gbc);
+		add(createLabel("Tên Nhà Hàng:"), gbc);
 
 		gbc.gridx = 1;
-		gbc.weightx = 0.6;
-		txtName = createStyledTextField("", 300);
-		formPanel.add(txtName, gbc);
+		txtName = createTextField(200);
+		add(txtName, gbc);
 
-		// Row 3: Street
+		// Street
 		gbc.gridx = 0;
 		gbc.gridy = 2;
-		gbc.weightx = 0;
-		formPanel.add(createFieldLabel("Tên Đường:"), gbc);
+		add(createLabel("Tên Đường:"), gbc);
 
 		gbc.gridx = 1;
-		gbc.weightx = 0.6;
-		txtStreet = createStyledTextField("", 300);
-		formPanel.add(txtStreet, gbc);
+		cmbStreet = new JComboBox<>();
+		cmbStreet.setBackground(CARD_WHITE);
+		cmbStreet.setBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1, true));
+		cmbStreet.setPreferredSize(new Dimension(200, 35));
+		add(cmbStreet, gbc);
 
-		cardPanel.add(formPanel, BorderLayout.CENTER);
+		// Buttons panel
+		gbc.gridx = 0;
+		gbc.gridy = 3;
+		gbc.gridwidth = 2;
+		gbc.anchor = GridBagConstraints.EAST;
 
-		// Buttons Panel
-		var buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
-		buttonPanel.setBackground(CARD_WHITE);
+		var btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+		btnPanel.setBackground(BG_LIGHT);
 
-		btnSave = createModernButton("Lưu", SUCCESS_GREEN, 100, 38);
+		btnSave = createButton("Lưu", ACCENT_BLUE);
 		btnSave.addActionListener(this::handleSave);
-		buttonPanel.add(btnSave);
 
-		btnCancel = createModernButton("Hủy", DANGER_RED, 100, 38);
-		btnCancel.addActionListener(this::handleCancel);
-		buttonPanel.add(btnCancel);
+		btnCancel = createButton("Hủy", DANGER_RED);
+		btnCancel.addActionListener(cancelCallback);
 
-		cardPanel.add(buttonPanel, BorderLayout.SOUTH);
-		add(cardPanel, BorderLayout.CENTER);
+		btnPanel.add(btnSave);
+		btnPanel.add(btnCancel);
+
+		add(btnPanel, gbc);
+
+		loadStreetItems();
 	}
 
-	// Set mode và load data cho edit
-	public void setAddMode(boolean addMode) {
-		isAddMode = addMode;
-		if (addMode) {
-			txtID.setText("Auto");
-			txtID.setEditable(false);
-			clearForm();
-		}
-	}
-
-	public void setEditMode(int rowIndex, Object[] data) {
-		isAddMode = false;
-		selectedRowForEdit = rowIndex;
-		txtID.setText(data[0].toString());
-		txtID.setEditable(false);
-		txtName.setText(data[1].toString());
-		txtStreet.setText(data[2].toString());
-	}
-
-	// Getter cho selectedRowForEdit
-	public int getSelectedRowForEdit() {
-		return selectedRowForEdit;
-	}
-
-	// Method focus txtName
-	public void focusNameField() {
-		if (txtName != null) {
-			txtName.requestFocusInWindow();
-		}
-	}
-
-	// Get data để parent dùng
-	public Object[] getFormData() {
-		return new Object[] { txtID.getText(), txtName.getText(), txtStreet.getText() };
-	}
-
-	// Get isAddMode
-	public boolean isAddMode() {
-		return isAddMode;
-	}
-
-	private void handleSave(ActionEvent e) {
-		// Validate
-		if (txtName.getText().trim().isEmpty() || txtStreet.getText().trim().isEmpty()) {
-			JOptionPane.showMessageDialog(this, "Vui lòng nhập đầy đủ thông tin bắt buộc!", "Cảnh Báo",
-					JOptionPane.WARNING_MESSAGE);
-			return;
-		}
-
-		// Notify parent qua callback
-		if (saveListener != null) {
-			var saveEvent = new ActionEvent(this, ActionEvent.ACTION_PERFORMED, isAddMode ? "add" : "update");
-			saveListener.actionPerformed(saveEvent);
-		}
-	}
-
-	private void handleCancel(ActionEvent e) {
-		if (cancelListener != null) {
-			cancelListener.actionPerformed(e);
-		}
-	}
-
-	// Helper methods
-	private JLabel createFieldLabel(String text) {
+	private JLabel createLabel(String text) {
 		var label = new JLabel(text);
 		label.setFont(new Font("Segoe UI", Font.BOLD, 13));
 		label.setForeground(TEXT_PRIMARY);
 		return label;
 	}
 
-	private JTextField createStyledTextField(String placeholder, int width) {
-		JTextField field = new JTextField(placeholder) {
-			@Override
-			protected void paintComponent(Graphics g) {
-				var g2d = (Graphics2D) g;
-				g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2d.setColor(getBackground());
-				g2d.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
-				super.paintComponent(g);
-			}
-		};
+	private JTextField createTextField(int width) {
+		var field = new JTextField();
 		field.setFont(new Font("Segoe UI", Font.PLAIN, 13));
 		field.setForeground(TEXT_PRIMARY);
-		field.setBackground(new Color(248, 250, 252));
-		field.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
-				new EmptyBorder(8, 12, 8, 12)));
-		field.setPreferredSize(new Dimension(width, 38));
-		field.setOpaque(false);
+		field.setBackground(CARD_WHITE);
+		field.setBorder(BorderFactory.createCompoundBorder(
+				BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
+				new EmptyBorder(5, 10, 5, 10)));
+		field.setPreferredSize(new Dimension(width, 35));
 		return field;
 	}
 
-	private JButton createModernButton(String text, Color bgColor, int width, int height) {
+	private JButton createButton(String text, Color bgColor) {
 		JButton button = new JButton(text) {
 			@Override
 			protected void paintComponent(Graphics g) {
@@ -253,29 +150,108 @@ public class RestaurantFormPanel extends JPanel {
 				}
 
 				g2d.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-
 				g2d.setColor(Color.WHITE);
-				g2d.setFont(getFont());
 				var fm = g2d.getFontMetrics();
 				var textX = (getWidth() - fm.stringWidth(getText())) / 2;
 				var textY = (getHeight() + fm.getAscent() - fm.getDescent()) / 2;
 				g2d.drawString(getText(), textX, textY);
 			}
 		};
-
 		button.setFont(new Font("Segoe UI", Font.BOLD, 13));
 		button.setForeground(Color.WHITE);
-		button.setPreferredSize(new Dimension(width, height));
+		button.setPreferredSize(new Dimension(90, 35));
 		button.setBorderPainted(false);
 		button.setFocusPainted(false);
 		button.setContentAreaFilled(false);
 		button.setCursor(new Cursor(Cursor.HAND_CURSOR));
-
 		return button;
 	}
 
-	private void clearForm() {
+	private void loadStreetItems() {
+		cmbStreet.removeAllItems();
+		try (var conn = DBConnection.getConnection();
+				var stmt = conn.prepareStatement("SELECT id, street_name FROM tbl_Street ORDER BY street_name");
+				var rs = stmt.executeQuery()) {
+
+			while (rs.next()) {
+				cmbStreet.addItem(new Street(rs.getInt("id"), rs.getString("street_name")));
+			}
+
+			if (cmbStreet.getItemCount() > 0) {
+				cmbStreet.setSelectedIndex(0);
+			}
+		} catch (Exception ex) {
+			ex.printStackTrace();
+			JOptionPane.showMessageDialog(this, "Lỗi khi tải danh sách đường!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+		}
+	}
+
+	public void setAddMode(boolean addMode) {
+		isAddMode = addMode;
+		txtID.setEditable(addMode);
+		txtID.setText("");
 		txtName.setText("");
-		txtStreet.setText("");
+		if (cmbStreet.getItemCount() > 0) {
+			cmbStreet.setSelectedIndex(0);
+		}
+		selectedRowForEdit = -1;
+	}
+
+	public void setEditMode(int row, Object[] data) {
+		selectedRowForEdit = row;
+		isAddMode = false;
+
+		txtID.setText(data[0].toString());
+		txtID.setEditable(false);
+		txtName.setText(data[1].toString());
+
+		var streetName = data[2].toString();
+		for (var i = 0; i < cmbStreet.getItemCount(); i++) {
+			if (cmbStreet.getItemAt(i).getStreetName().equals(streetName)) {
+				cmbStreet.setSelectedIndex(i);
+				break;
+			}
+		}
+	}
+
+	public Object[] getFormData() {
+		var street = (Street) cmbStreet.getSelectedItem();
+		return new Object[]{txtID.getText(), txtName.getText(), street != null ? street.getId() : null};
+	}
+
+	public int getSelectedRowForEdit() { return selectedRowForEdit; }
+
+	public void focusNameField() { txtName.requestFocus(); }
+
+	private void handleSave(ActionEvent e) {
+		var name = txtName.getText().trim();
+		if (name.isEmpty()) { JOptionPane.showMessageDialog(this, "Vui lòng nhập tên nhà hàng!"); return; }
+
+		var street = (Street) cmbStreet.getSelectedItem();
+		if (street == null) { JOptionPane.showMessageDialog(this, "Vui lòng chọn đường!"); return; }
+
+		try (var conn = DBConnection.getConnection()) {
+			if (isAddMode) {
+				var pst = conn.prepareStatement("INSERT INTO tbl_Restaurant(name, street_id) VALUES(?, ?)");
+				pst.setString(1, name);
+				pst.setInt(2, street.getId());
+				pst.executeUpdate();
+			} else {
+				var pst = conn.prepareStatement("UPDATE tbl_Restaurant SET name=?, street_id=? WHERE id=?");
+				pst.setString(1, name);
+				pst.setInt(2, street.getId());
+				pst.setInt(3, Integer.parseInt(txtID.getText()));
+				pst.executeUpdate();
+			}
+
+			JOptionPane.showMessageDialog(this, "Lưu thành công!");
+			if (saveCallback != null) {
+				saveCallback.actionPerformed(e);
+			}
+
+		} catch (Exception ex) {
+			ex.printStackTrace();
+			JOptionPane.showMessageDialog(this, "Lỗi khi lưu dữ liệu!", "Error", JOptionPane.ERROR_MESSAGE);
+		}
 	}
 }

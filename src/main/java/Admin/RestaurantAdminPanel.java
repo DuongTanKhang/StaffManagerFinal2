@@ -55,7 +55,7 @@ public class RestaurantAdminPanel extends JPanel {
 		setBorder(new EmptyBorder(0, 0, 0, 0));
 
 		// Top: Search Bar
-		var searchPanel = createModernSearchPanel();
+		var searchPanel = createSearchPanel();
 		add(searchPanel, BorderLayout.NORTH);
 
 		// Center: Main Content
@@ -79,38 +79,33 @@ public class RestaurantAdminPanel extends JPanel {
 		add(actionPanel, BorderLayout.SOUTH);
 	}
 
-	private JPanel createModernSearchPanel() {
-		JPanel searchPanel = new JPanel() {
+	private JPanel createSearchPanel() {
+		JPanel panel = new JPanel() {
 			@Override
 			protected void paintComponent(Graphics g) {
 				super.paintComponent(g);
-				var g2d = (Graphics2D) g;
-				g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-				g2d.setColor(CARD_WHITE);
-				g2d.fillRoundRect(0, 0, getWidth(), getHeight(), 15, 15);
-
-				g2d.setColor(BORDER_COLOR);
-				g2d.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 15, 15);
+				var g2 = (Graphics2D) g;
+				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g2.setColor(CARD_WHITE);
+				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 15, 15);
+				g2.setColor(BORDER_COLOR);
+				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 15, 15);
 			}
 		};
-		searchPanel.setOpaque(false);
-		searchPanel.setLayout(new FlowLayout(FlowLayout.LEFT, 15, 15));
-		searchPanel.setPreferredSize(new Dimension(0, 70));
+		panel.setOpaque(false);
+		panel.setLayout(new FlowLayout(FlowLayout.LEFT, 15, 15));
+		panel.setPreferredSize(new Dimension(0, 70));
 
-		// Search TextField
-		txtSearch = new JTextField(); // khởi tạo rỗng
-		txtSearch.setColumns(30); // chiều rộng
+		// TextField search
+		txtSearch = new JTextField("Tìm kiếm nhà hàng...");
+		txtSearch.setColumns(30);
 		txtSearch.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+		txtSearch.setForeground(Color.GRAY);
 		txtSearch.setBackground(new Color(248, 250, 252));
 		txtSearch.setBorder(BorderFactory.createCompoundBorder(
 				BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
-				new EmptyBorder(8, 12, 8, 12)
-				));
-
-		// Placeholder
-		txtSearch.setText("Tìm kiếm nhân viên...");
-		txtSearch.setForeground(Color.GRAY);
+				new EmptyBorder(8, 12, 8, 12)));
+		txtSearch.setOpaque(false);
 
 		txtSearch.addFocusListener(new java.awt.event.FocusAdapter() {
 			@Override
@@ -123,28 +118,30 @@ public class RestaurantAdminPanel extends JPanel {
 
 			@Override
 			public void focusLost(java.awt.event.FocusEvent e) {
-				if (txtSearch.getText().isEmpty()) {
+				if (txtSearch.getText().trim().isEmpty()) {
 					txtSearch.setText("Tìm kiếm nhà hàng...");
 					txtSearch.setForeground(Color.GRAY);
 				}
 			}
 		});
-		searchPanel.add(txtSearch);
 
-		// Search Button
+		// Enter key triggers search
+		txtSearch.addActionListener(e -> searchRestaurant());
+
+		// Search button
 		var btnSearch = createModernButton("Tìm Kiếm", PRIMARY_BLUE, 120, 38);
 		btnSearch.addActionListener(e -> searchRestaurant());
-		searchPanel.add(btnSearch);
 
-		// Spacer (increased for balance)
-		searchPanel.add(Box.createHorizontalStrut(200));
-
-		// Add New Button
+		// Add new button
 		btnAdd = createModernButton("+ Thêm Mới", ACCENT_BLUE, 130, 38);
 		btnAdd.addActionListener(e -> addRestaurant());
-		searchPanel.add(btnAdd);
 
-		return searchPanel;
+		panel.add(txtSearch);
+		panel.add(btnSearch);
+		panel.add(Box.createHorizontalStrut(200));
+		panel.add(btnAdd);
+
+		return panel;
 	}
 
 	private JPanel createModernTablePanel() {
@@ -393,26 +390,41 @@ public class RestaurantAdminPanel extends JPanel {
 		var command = e.getActionCommand();
 		var formData = formPanel.getFormData();
 
-		if ("add".equals(command)) {
-			var newId = model.getRowCount() + 1;
-			formData[0] = newId;
-			model.addRow(formData);
-			JOptionPane.showMessageDialog(this, "Thêm nhà hàng mới thành công! ID: " + newId, "Thành Công",
-					JOptionPane.INFORMATION_MESSAGE);
-		} else if ("update".equals(command)) {
-			var row = formPanel.getSelectedRowForEdit();
-			if (row != -1) {
-				model.setValueAt(formData[1], row, 1);
-				model.setValueAt(formData[2], row, 2);
-				JOptionPane.showMessageDialog(this, "Cập nhật thành công!", "Thành Công",
-						JOptionPane.INFORMATION_MESSAGE);
+		try (var conn = DBConnection.getConnection()) {
+			if ("add".equals(command)) {
+				var sql = "INSERT INTO tbl_Restaurant(id, name, street_id) VALUES(?, ?, ?)";
+				try (var stmt = conn.prepareStatement(sql)) {
+					stmt.setInt(1, Integer.parseInt(formData[0].toString()));
+					stmt.setString(2, formData[1].toString());
+					stmt.setInt(3, (Integer) formData[2]);
+					stmt.executeUpdate();
+				}
+				JOptionPane.showMessageDialog(this, "Thêm nhà hàng mới thành công!", "Thành Công", JOptionPane.INFORMATION_MESSAGE);
+
+			} else if ("update".equals(command)) {
+				var sql = "UPDATE tbl_Restaurant SET name = ?, street_id = ? WHERE id = ?";
+				try (var stmt = conn.prepareStatement(sql)) {
+					stmt.setString(1, formData[1].toString());
+					stmt.setInt(2, (Integer) formData[2]);
+					stmt.setInt(3, Integer.parseInt(formData[0].toString()));
+					stmt.executeUpdate();
+				}
+				JOptionPane.showMessageDialog(this, "Cập nhật nhà hàng thành công!", "Thành Công", JOptionPane.INFORMATION_MESSAGE);
 			}
+
+			// **Load lại dữ liệu từ DB**
+			loadRestaurantTable("");
+
+		} catch (Exception ex) {
+			ex.printStackTrace();
+			JOptionPane.showMessageDialog(this, "Lỗi khi lưu dữ liệu: " + ex.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
 		}
 
 		// Sau save: Ẩn form, hiện btnAdd
 		formPanel.setVisible(false);
 		btnAdd.setVisible(true);
 	}
+
 
 	private void handleFormCancel(ActionEvent e) {
 		formPanel.setVisible(false);
