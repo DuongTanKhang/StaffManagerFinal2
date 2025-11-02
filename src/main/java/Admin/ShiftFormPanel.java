@@ -22,9 +22,6 @@ import javax.swing.JTextField;
 import javax.swing.border.EmptyBorder;
 
 public class ShiftFormPanel extends JPanel {
-	/**
-	 *
-	 */
 	private static final long serialVersionUID = 1L;
 	private static final Color BORDER_COLOR = new Color(224, 235, 250);
 	private static final Color PRIMARY_BLUE = new Color(25, 118, 210);
@@ -40,7 +37,6 @@ public class ShiftFormPanel extends JPanel {
 		setLayout(new BorderLayout());
 		setBorder(new EmptyBorder(10, 25, 10, 25));
 
-		// Sử dụng GridBagLayout thay vì GridLayout để form không bị kéo dãn cao
 		JPanel card = new JPanel(new GridBagLayout()) {
 			@Override
 			protected void paintComponent(Graphics g) {
@@ -54,7 +50,8 @@ public class ShiftFormPanel extends JPanel {
 			}
 		};
 		card.setOpaque(false);
-		card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
+		card.setBorder(BorderFactory.createCompoundBorder(
+				BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
 				new EmptyBorder(20, 20, 15, 20)));
 
 		txtName = createField();
@@ -107,7 +104,8 @@ public class ShiftFormPanel extends JPanel {
 
 	private JTextField createField() {
 		var f = new JTextField();
-		f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
+		f.setBorder(BorderFactory.createCompoundBorder(
+				BorderFactory.createLineBorder(BORDER_COLOR, 1, true),
 				new EmptyBorder(8, 12, 8, 12)));
 		f.setFont(new Font("Segoe UI", Font.PLAIN, 13));
 		f.setBackground(new Color(248, 250, 252));
@@ -144,6 +142,8 @@ public class ShiftFormPanel extends JPanel {
 		return b;
 	}
 
+	// === Public API ===
+
 	public void setAddMode(boolean add) {
 		addMode = add;
 		editingRow = -1;
@@ -155,13 +155,17 @@ public class ShiftFormPanel extends JPanel {
 	public void setEditMode(int row, Object[] data) {
 		addMode = false;
 		editingRow = row;
-		txtName.setText(String.valueOf(data[1]));
-		txtStart.setText(String.valueOf(data[2]));
-		txtEnd.setText(String.valueOf(data[3]));
+		txtName.setText(String.valueOf(data[0]));
+		txtStart.setText(String.valueOf(data[1]));
+		txtEnd.setText(String.valueOf(data[2]));
 	}
 
 	public Object[] getFormData() {
-		return new Object[] { null, txtName.getText().trim(), txtStart.getText().trim(), txtEnd.getText().trim() };
+		return new Object[]{
+				txtName.getText().trim(),
+				txtStart.getText().trim(),
+				txtEnd.getText().trim()
+		};
 	}
 
 	public int getEditingRow() {

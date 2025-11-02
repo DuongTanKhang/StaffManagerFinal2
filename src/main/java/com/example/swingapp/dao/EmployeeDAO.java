@@ -1,93 +1,134 @@
 package com.example.swingapp.dao;
 
-import com.example.swingapp.model.Employee;
-import com.example.swingapp.util.DBConnection;
-
-import java.sql.*;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.swingapp.model.Employee;
+import com.example.swingapp.util.DBConnection;
+
 public class EmployeeDAO implements BaseDAO<Employee> {
 
-    @Override
-    public boolean insert(Employee e) {
-        String sql = "INSERT INTO tbl_employee(name, role, phone, email, dob, gender) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+	@Override
+	public boolean insert(Employee e) {
+		var sql = "INSERT INTO tbl_employee(name, role, phone, email, dob, gender) VALUES (?, ?, ?, ?, ?, ?)";
+		try (var conn = DBConnection.getConnection();
+				var ps = conn.prepareStatement(sql)) {
 
-            ps.setString(1, e.getName());
-            ps.setString(2, e.getRole());
-            ps.setString(3, e.getPhone());
-            ps.setString(4, e.getEmail());
-            ps.setDate(5, e.getDob());
-            ps.setString(6, e.getGender());
+			ps.setString(1, e.getName());
+			ps.setString(2, e.getRole());
+			ps.setString(3, e.getPhone());
+			ps.setString(4, e.getEmail());
+			ps.setDate(5, e.getDob());
+			ps.setString(6, e.getGender());
 
-            return ps.executeUpdate() > 0;
+			return ps.executeUpdate() > 0;
 
-        } catch (SQLException ex) {
-            ex.printStackTrace();
-            return false;
-        }
-    }
+		} catch (SQLException ex) {
+			ex.printStackTrace();
+			return false;
+		}
+	}
 
-    @Override
-    public boolean update(Employee e) {
-        String sql = "UPDATE tbl_employee SET name=?, role=?, phone=?, email=?, dob=?, gender=? WHERE id=?";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+	@Override
+	public boolean update(Employee e) {
+		var sql = "UPDATE tbl_employee SET name=?, role=?, phone=?, email=?, dob=?, gender=? WHERE id=?";
+		try (var conn = DBConnection.getConnection();
+				var ps = conn.prepareStatement(sql)) {
 
-            ps.setString(1, e.getName());
-            ps.setString(2, e.getRole());
-            ps.setString(3, e.getPhone());
-            ps.setString(4, e.getEmail());
-            ps.setDate(5, e.getDob());
-            ps.setString(6, e.getGender());
-            ps.setInt(7, e.getId());
+			ps.setString(1, e.getName());
+			ps.setString(2, e.getRole());
+			ps.setString(3, e.getPhone());
+			ps.setString(4, e.getEmail());
+			ps.setDate(5, e.getDob());
+			ps.setString(6, e.getGender());
+			ps.setInt(7, e.getId());
 
-            return ps.executeUpdate() > 0;
+			return ps.executeUpdate() > 0;
 
-        } catch (SQLException ex) {
-            ex.printStackTrace();
-            return false;
-        }
-    }
+		} catch (SQLException ex) {
+			ex.printStackTrace();
+			return false;
+		}
+	}
 
-    @Override
-    public boolean delete(int id) {
-        String sql = "DELETE FROM tbl_employee WHERE id=?";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            return ps.executeUpdate() > 0;
-        } catch (SQLException ex) {
-            ex.printStackTrace();
-            return false;
-        }
-    }
+	@Override
+	public boolean delete(int id) {
+		var sql = "DELETE FROM tbl_employee WHERE id=?";
+		try (var conn = DBConnection.getConnection();
+				var ps = conn.prepareStatement(sql)) {
+			ps.setInt(1, id);
+			return ps.executeUpdate() > 0;
+		} catch (SQLException ex) {
+			ex.printStackTrace();
+			return false;
+		}
+	}
 
-    @Override
-    public List<Employee> getAll() {
-        List<Employee> list = new ArrayList<>();
-        String sql = "SELECT * FROM tbl_employee";
-        try (Connection conn = DBConnection.getConnection();
-             Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery(sql)) {
+	@Override
+	public List<Employee> getAll() {
+		List<Employee> list = new ArrayList<>();
+		var sql = "SELECT * FROM tbl_employee";
+		try (var conn = DBConnection.getConnection();
+				var st = conn.createStatement();
+				var rs = st.executeQuery(sql)) {
 
-            while (rs.next()) {
-                Employee e = new Employee(
-                        rs.getInt("id"),
-                        rs.getString("name"),
-                        rs.getString("role"),
-                        rs.getString("phone"),
-                        rs.getString("email"),
-                        rs.getDate("dob"),
-                        rs.getString("gender")
-                );
-                list.add(e);
-            }
-        } catch (SQLException ex) {
-            ex.printStackTrace();
-        }
-        return list;
-    }
+			while (rs.next()) {
+				var e = new Employee(
+						rs.getInt("id"),
+						rs.getString("name"),
+						rs.getString("role"),
+						rs.getString("phone"),
+						rs.getString("email"),
+						rs.getDate("dob"),
+						rs.getString("gender")
+						);
+				list.add(e);
+			}
+		} catch (SQLException ex) {
+			ex.printStackTrace();
+		}
+		return list;
+	}
+
+	public int getEmployeeIdByName(String name) {
+		var sql = "SELECT Id FROM tbl_Employee WHERE Name = ?";
+		try (var conn = DBConnection.getConnection();
+				var ps = conn.prepareStatement(sql)) {
+
+			ps.setString(1, name);
+			var rs = ps.executeQuery();
+			if (rs.next()) {
+				return rs.getInt("Id");
+			}
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+		return 0;
+	}
+
+	public Employee getById(int id) {
+		var sql = "SELECT * FROM tbl_employee WHERE id = ?";
+		try (var conn = DBConnection.getConnection();
+				var ps = conn.prepareStatement(sql)) {
+
+			ps.setInt(1, id);
+			var rs = ps.executeQuery();
+			if (rs.next()) {
+				return new Employee(
+						rs.getInt("id"),
+						rs.getString("name"),
+						rs.getString("role"),
+						rs.getString("phone"),
+						rs.getString("email"),
+						rs.getDate("dob"),
+						rs.getString("gender")
+						);
+			}
+		} catch (SQLException e) {
+			e.printStackTrace();
+		}
+		return null;
+	}
+
 }

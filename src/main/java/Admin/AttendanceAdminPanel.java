@@ -10,6 +10,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.text.MessageFormat;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -22,19 +24,20 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
+import com.example.swingapp.service.AttendanceService;
+
 public class AttendanceAdminPanel extends JPanel {
-	/**
-	 *
-	 */
 	private static final long serialVersionUID = 1L;
 	private JTable table;
 	private DefaultTableModel model;
 	private JTextField txtSearch;
 	private JComboBox<String> cmbMonthYear;
+	private final AttendanceService service = new AttendanceService();
 
 	private static final Color PRIMARY_BLUE = new Color(25, 118, 210);
 	private static final Color BG_LIGHT = new Color(250, 251, 255);
@@ -53,6 +56,39 @@ public class AttendanceAdminPanel extends JPanel {
 		add(createSearchPanel(), BorderLayout.NORTH);
 		add(createTableCard(), BorderLayout.CENTER);
 		add(createActionPanel(), BorderLayout.SOUTH);
+
+		// đảm bảo các component đã được tạo
+		if (cmbMonthYear == null) {
+			System.err.println("⚠️ cmbMonthYear chưa được khởi tạo!");
+			return;
+		}
+		if (table == null || model == null) {
+			System.err.println("⚠️ Table hoặc model chưa sẵn sàng!");
+			return;
+		}
+
+		// lấy tháng hiện tại dạng MM/yyyy
+		var currentMonthYear = java.time.LocalDate.now()
+				.format(java.time.format.DateTimeFormatter.ofPattern("MM/yyyy"));
+
+		// nếu combo không có item này thì thêm vào
+		var found = false;
+		for (var i = 0; i < cmbMonthYear.getItemCount(); i++) {
+			if (currentMonthYear.equals(cmbMonthYear.getItemAt(i))) {
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			cmbMonthYear.addItem(currentMonthYear);
+		}
+		cmbMonthYear.setSelectedItem(currentMonthYear);
+
+		// gọi update sau khi UI sẵn sàng trên EDT (không block)
+		SwingUtilities.invokeLater(this::updateTableHeaderAndData);
+
+		// gắn listener
+		cmbMonthYear.addActionListener(e -> updateTableHeaderAndData());
 	}
 
 	// ======= Thanh tìm kiếm với chọn tháng/năm =======
@@ -72,19 +108,37 @@ public class AttendanceAdminPanel extends JPanel {
 		p.setOpaque(false);
 		p.setPreferredSize(new Dimension(0, 70));
 
-		// ComboBox chọn tháng/năm để thể hiện nghiệp vụ quản lý theo kỳ
-		String[] months = {"01/2025", "02/2025", "03/2025", "04/2025", "05/2025", "06/2025",
-				"07/2025", "08/2025", "09/2025", "10/2025", "11/2025", "12/2025"};
+		var year = java.time.Year.now().getValue();
+		var months = new String[12];
+		for (var i = 0; i < 12; i++) {
+			months[i] = String.format("%02d/%d", i + 1, year);
+		}
 		cmbMonthYear = new JComboBox<>(months);
 		cmbMonthYear.setFont(new Font("Segoe UI", Font.PLAIN, 13));
 		cmbMonthYear.setBackground(CARD_WHITE);
 		cmbMonthYear.setBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1));
 		cmbMonthYear.setPreferredSize(new Dimension(140, 36));
-		cmbMonthYear.addActionListener(e -> updateTableHeaderAndData()); // Demo cập nhật dữ liệu theo tháng
 
 		txtSearch = styledField("Tìm kiếm theo tên nhân viên...", 300);
+
+		// Listener realtime search
+		txtSearch.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+			@Override
+			public void insertUpdate(javax.swing.event.DocumentEvent e) { scheduleUpdate(); }
+			@Override
+			public void removeUpdate(javax.swing.event.DocumentEvent e) { scheduleUpdate(); }
+			@Override
+			public void changedUpdate(javax.swing.event.DocumentEvent e) { scheduleUpdate(); }
+
+			private void scheduleUpdate() {
+				SwingUtilities.invokeLater(() -> updateTableHeaderAndData());
+			}
+		});
+
+
 		var btnSearch = createButton("Tìm Kiếm", PRIMARY_BLUE, 120);
-		btnSearch.addActionListener(e -> performSearch());
+		btnSearch.addActionListener(e -> updateTableHeaderAndData());
+
 		p.add(new JLabel("Tháng/Năm: "));
 		p.add(cmbMonthYear);
 		p.add(Box.createHorizontalStrut(10));
@@ -93,29 +147,139 @@ public class AttendanceAdminPanel extends JPanel {
 		return p;
 	}
 
+
 	private void updateTableHeaderAndData() {
-		// Demo: Cập nhật header và dữ liệu theo tháng chọn (giữ nguyên logic, chỉ demo)
-		var selectedMonth = (String) cmbMonthYear.getSelectedItem();
-		// Có thể reload data từ DB ở đây, nhưng demo thì show message
-		JOptionPane.showMessageDialog(this, "Cập nhật bảng chấm công cho kỳ: " + selectedMonth + " (Demo nghiệp vụ quản lý theo tháng)");
-		// Ví dụ: model.setValueAt(newValue, row, col); để update
+		var selected = (String) cmbMonthYear.getSelectedItem();
+		if (selected == null || selected.isEmpty()) {
+			return;
+		}
+
+		var parts = selected.split("/");
+		var month = parseIntSafe(parts[0]);
+		var year = parseIntSafe(parts[1]);
+
+		var headers = service.buildAttendanceHeader(year, month);
+		var allData = service.getAttendanceByMonth(year, month);
+
+		var query = txtSearch.getText().trim().toLowerCase();
+
+		List<Object[]> displayData = new ArrayList<>();
+		for (Object[] row : allData) {
+			var tmp = row.clone(); // clone để không làm mất dữ liệu gốc
+
+			// Nếu có filter tên nhân viên
+			if (!query.isEmpty()) {
+				var nameObj = row[2]; // cột tên nhân viên index 2
+				var name = nameObj != null ? nameObj.toString().toLowerCase() : "";
+				if (!name.contains(query)) {
+					// Không match: vẫn giữ ký hiệu X/P/W/T/L/N trong cột ngày
+					for (var i = 5; i < tmp.length; i++) {
+						if (tmp[i] != null) {
+							tmp[i] = tmp[i].toString().toUpperCase();
+						} else {
+							tmp[i] = "";
+						}
+					}
+				}
+			}
+
+			displayData.add(tmp);
+		}
+
+		SwingUtilities.invokeLater(() -> {
+			model.setDataVector(displayData.toArray(new Object[0][]), headers.toArray());
+
+			DefaultTableCellRenderer dayRenderer = new DefaultTableCellRenderer() {
+				@Override
+				public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+						boolean hasFocus, int row, int column) {
+					var lbl = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+					lbl.setHorizontalAlignment(SwingConstants.CENTER);
+					lbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+					lbl.setForeground(Color.BLACK);
+
+					var totalCols = table.getColumnCount();
+					var cellText = value != null ? value.toString().toUpperCase() : "";
+
+					// Highlight theo ký hiệu
+					switch (cellText) {
+					case "X":
+						lbl.setBackground(new Color(200, 230, 201)); // xanh nhạt
+						break;
+					case "P":
+						lbl.setBackground(new Color(255, 235, 59)); // vàng
+						break;
+					case "W":
+						lbl.setBackground(new Color(179, 229, 252)); // xanh dương nhạt
+						break;
+					case "L":
+					case "N":
+					case "T":
+						lbl.setBackground(new Color(255, 255, 255));
+						break;
+					default:
+						lbl.setBackground(Color.WHITE);
+						break;
+					}
+
+					// Cột ngày (5 → totalCols-4) highlight đỏ nếu đi trễ >5 hoặc về sớm >5
+					if (column >= 5 && column < totalCols - 4 && !cellText.isEmpty()) {
+						var totalLate = parseIntSafe(table.getValueAt(row, totalCols - 4));
+						var totalEarly = parseIntSafe(table.getValueAt(row, totalCols - 3));
+
+						if (totalLate > 5 || totalEarly > 5) {
+							lbl.setBackground(new Color(255, 102, 102));
+						}
+					}
+
+					if (isSelected) {
+						lbl.setBackground(new Color(227, 242, 253));
+					}
+
+					lbl.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 1, Color.GRAY));
+					lbl.setText(cellText);
+					return lbl;
+				}
+			};
+
+			for (var i = 5; i < table.getColumnCount(); i++) {
+				table.getColumnModel().getColumn(i).setCellRenderer(dayRenderer);
+			}
+		});
 	}
+
+
+	// Hàm parseInt an toàn với null hoặc string không phải số
+	private int parseIntSafe(Object obj) {
+		if (obj == null) {
+			return 0;
+		}
+		if (obj instanceof Integer i) {
+			return i;
+		}
+		try {
+			return Integer.parseInt(obj.toString());
+		} catch (NumberFormatException e) {
+			return 0;
+		}
+	}
+
 
 	private void performSearch() {
 		var query = txtSearch.getText().toLowerCase();
 		if (query.isEmpty()) {
 			return;
 		}
-		// Demo tìm kiếm: Lọc bảng theo tên (giữ nguyên logic)
 		for (var i = 0; i < model.getRowCount(); i++) {
-			var name = model.getValueAt(i, 2).toString().toLowerCase(); // Cột "Họ và tên"
-			table.setRowSelectionInterval(i, i); // Highlight nếu match
+			var name = model.getValueAt(i, 2).toString().toLowerCase();
 			if (name.contains(query)) {
 				table.setRowSelectionInterval(i, i);
-				break;
+				table.scrollRectToVisible(table.getCellRect(i, 0, true));
+				JOptionPane.showMessageDialog(this, "Tìm thấy kết quả cho: " + query + " (Demo lọc theo tên nhân viên)");
+				return;
 			}
 		}
-		JOptionPane.showMessageDialog(this, "Tìm thấy kết quả cho: " + query + " (Demo lọc theo tên nhân viên)");
+		JOptionPane.showMessageDialog(this, "Không tìm thấy: " + query);
 	}
 
 	private JTextField styledField(String ph, int w) {
@@ -147,80 +311,85 @@ public class AttendanceAdminPanel extends JPanel {
 		card.setBorder(new EmptyBorder(20, 25, 20, 25));
 		card.setOpaque(false);
 
-		var header = new JLabel("BẢNG CHẤM CÔNG TỔNG HỢP THÁNG 01/2025");
-		header.setFont(new Font("Segoe UI", Font.BOLD, 18));
-		header.setForeground(PRIMARY_BLUE);
-		header.setBorder(new EmptyBorder(0, 0, 15, 0));
-		card.add(header, BorderLayout.NORTH);
+		// Header
+		var topPanel = new JPanel(new BorderLayout());
+		topPanel.setOpaque(false);
 
-		// ========== Legend để thể hiện nghiệp vụ chấm công rõ ràng hơn ======
+		var headerLabel = new JLabel("BẢNG CHẤM CÔNG TỔNG HỢP", SwingConstants.CENTER);
+		headerLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
+		headerLabel.setForeground(PRIMARY_BLUE);
+		headerLabel.setBorder(new EmptyBorder(0, 0, 10, 0));
+
 		var legendPanel = createLegendPanel();
-		card.add(legendPanel, BorderLayout.NORTH); // Đặt sau header, trước bảng
 
-		// ========== Cột dữ liệu ==========
-		String[] infoCols = {"STT", "MSNV", "Họ và tên", "Chức danh", "Phòng ban"};
+		topPanel.add(headerLabel, BorderLayout.NORTH);
+		topPanel.add(legendPanel, BorderLayout.CENTER);
 
-		var dayCols = new String[31];
-		for (var i = 0; i < 31; i++) {
-			dayCols[i] = String.format("%02d/01", i + 1);
-		}
+		card.add(topPanel, BorderLayout.NORTH);
 
-		String[] summaryCols = {
-				"Công Ngày", "Công Đêm", "Tổng Công",
-				"Tăng ca Ngày", "Tăng ca Nghỉ", "Tăng ca Lễ", "Tổng Tăng Ca",
-				"WFH", "Tăng ca WFH", "Tổng WFH",
-				"Phép", "Lễ", "Nghỉ riêng", "Nghỉ bù", "Ngừng việc", "Tổng CN Có Lương",
-				"BHXH", "Không lương", "Không phép", "Tổng CN Không Lương"
-		};
-
-		var cols = new String[infoCols.length + dayCols.length + summaryCols.length];
-		System.arraycopy(infoCols, 0, cols, 0, infoCols.length);
-		System.arraycopy(dayCols, 0, cols, infoCols.length, dayCols.length);
-		System.arraycopy(summaryCols, 0, cols, infoCols.length + dayCols.length, summaryCols.length);
-
-		Object[][] data = {
-				{1, "LMS00184", "Nguyễn Văn A", "Nhân viên", "Kinh doanh",
-					"X","X","X","X","P","X","X","X","X","X","P","X","X","X","X","X","X","X","X","P","X","X","X","X","X","X","X",
-					20,5,25,1,1,0,2,1,0,1,2,1,1,0,1,0,0,2},
-				{2, "LMS00185", "Trần Thị B", "Kế toán", "Tài chính",
-						"X","X","P","P","X","X","X","X","X","X","P","X","X","X","X","X","P","X","X","X","X","P","X","X","X","X","X","X",
-						22,4,26,1,1,1,3,2,0,2,1,2,1,0,1,1,0,3},
-				{3, "LMS00186", "Lê Văn C", "Quản lý", "Nhân sự",
-							"X","P","X","X","X","X","X","P","X","X","X","X","X","X","X","X","X","X","P","X","X","X","X","X","X","X","X","X",
-							25,0,25,0,2,1,3,0,1,1,0,3,0,1,0,0,1,2},
-				{4, "LMS00187", "Phạm Thị D", "Nhân viên", "IT",
-								"X","X","X","X","X","P","X","X","X","P","X","X","X","X","X","X","X","X","X","X","P","X","X","X","X","X","X","X",
-								24,3,27,2,0,0,2,3,0,3,1,0,2,0,0,1,0,3}
-		};
-
-		model = new DefaultTableModel(data, cols) {
+		// Bảng dữ liệu
+		model = new DefaultTableModel();
+		table = new JTable(model) {
 			@Override
-			public boolean isCellEditable(int r, int c) {
-				// Giữ nguyên: Không editable, nhưng có thể mở cho nghiệp vụ chỉnh sửa sau
+			public boolean isCellEditable(int row, int column) {
 				return false;
 			}
 		};
-
-		table = new JTable(model);
+		table.getTableHeader().setReorderingAllowed(false);
 		styleTable(table);
 
-		for (var i = 0; i < table.getColumnCount(); i++) {
-			var width = (i < 5) ? 110 : (i < 36 ? 45 : 90);
-			table.getColumnModel().getColumn(i).setPreferredWidth(width);
-		}
-
-		// Thêm tooltip cho các ô ngày để giải thích ký hiệu (thể hiện nghiệp vụ)
-		table.setToolTipText("Di chuột vào ô ngày để xem giải thích ký hiệu chấm công");
-
+		// Bọc bảng bằng scroll
 		var sp = new JScrollPane(table);
 		sp.setBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1));
 		sp.getViewport().setBackground(CARD_WHITE);
-		sp.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_ALWAYS);
-		sp.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_ALWAYS);
+		sp.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+		sp.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+		sp.getVerticalScrollBar().setUnitIncrement(16); // Cuộn mượt hơn
 
-		card.add(sp, BorderLayout.CENTER);
+		// Panel bao ngoài scroll (để có padding + scroll riêng cho bảng)
+		var tableWrapper = new JPanel(new BorderLayout());
+		tableWrapper.setOpaque(false);
+		tableWrapper.add(sp, BorderLayout.CENTER);
+
+		// Thêm tableWrapper trực tiếp vào card, bỏ scroll ngoài
+		card.add(tableWrapper, BorderLayout.CENTER);
+
+
+		card.add(tableWrapper, BorderLayout.CENTER);
+		table.addMouseListener(new java.awt.event.MouseAdapter() {
+			@Override
+			public void mouseClicked(java.awt.event.MouseEvent e) {
+				if (e.getClickCount() == 2) {
+					var row = table.getSelectedRow();
+					var col = table.getSelectedColumn();
+
+					var startDayColumn = 5; // cột ngày bắt đầu từ index 5 (0-based)
+					if (row >= 0 && col >= startDayColumn) {
+						// Lấy tháng/năm từ combo
+						var selected = (String) cmbMonthYear.getSelectedItem();
+						var parts = selected.split("/");
+						var month = Integer.parseInt(parts[0]);
+						var year = Integer.parseInt(parts[1]);
+						var ym = java.time.YearMonth.of(year, month);
+						var daysInMonth = ym.lengthOfMonth();
+
+						// Kiểm tra cột ngày
+						var dayIndex = col - startDayColumn + 1; // cột đầu tiên = ngày 1
+						if (dayIndex >= 1 && dayIndex <= daysInMonth) {
+							openAttendanceForm(row, col);
+						}
+					}
+				}
+			}
+		});
+
+
+
+
+
 		return card;
 	}
+
 
 	private JPanel createLegendPanel() {
 		var legend = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
@@ -229,7 +398,6 @@ public class AttendanceAdminPanel extends JPanel {
 				BorderFactory.createLineBorder(BORDER_COLOR, 1),
 				new EmptyBorder(10, 0, 10, 0)));
 
-		// Legend cho ký hiệu ngày (thể hiện rõ nghiệp vụ chấm công)
 		String[][] legends = {
 				{"X", "Làm việc bình thường (Có mặt)"},
 				{"P", "Phép năm"},
@@ -256,7 +424,6 @@ public class AttendanceAdminPanel extends JPanel {
 			legend.add(item);
 		}
 
-		// Legend cho tổng hợp (màu sắc để phân biệt)
 		var summaryLegend = new JLabel("Tổng hợp: ");
 		summaryLegend.setFont(new Font("Segoe UI", Font.BOLD, 12));
 		summaryLegend.setForeground(SUCCESS_GREEN);
@@ -295,32 +462,74 @@ public class AttendanceAdminPanel extends JPanel {
 		};
 		h.setDefaultRenderer(renderer);
 
-		// Renderer cho ô dữ liệu ngày: Màu sắc theo ký hiệu để thể hiện nghiệp vụ
 		DefaultTableCellRenderer dayRenderer = new DefaultTableCellRenderer() {
 			@Override
-			public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
-					boolean hasFocus, int row, int column) {
+			public Component getTableCellRendererComponent(JTable table, Object value,
+					boolean isSelected, boolean hasFocus,
+					int row, int column) {
+
 				var lbl = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
 				lbl.setHorizontalAlignment(SwingConstants.CENTER);
 				lbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-				lbl.setForeground(TEXT_PRIMARY);
 
-				// Màu nền theo ký hiệu (giữ nguyên logic, chỉ visual)
-				var val = value != null ? value.toString() : "";
-				if (val != null) {
-					switch (val) {
-					case "X":
-						lbl.setBackground(new Color(200, 230, 201)); // Xanh nhạt cho có mặt
-						break;
-					case "P":
-						lbl.setBackground(new Color(255, 235, 59)); // Vàng cho phép
-						break;
-					case "W":
-						lbl.setBackground(new Color(179, 229, 252)); // Xanh dương cho WFH
-						break;
-					default:
+				var val = value != null ? value.toString().toUpperCase() : "";
+
+				var startDayCol = 5;
+				var endDayCol = table.getColumnCount() - 5;
+
+				if (column >= startDayCol && column < endDayCol) {
+					try {
+						var day = column - startDayCol + 1;
+						var empId = (int) table.getValueAt(row, 0);
+
+						var parts = ((String)cmbMonthYear.getSelectedItem()).split("/");
+						var month = Integer.parseInt(parts[0]);
+						var year = Integer.parseInt(parts[1]);
+
+						var schedules = service.getWorkSchedules(empId, year, month, day);
+
+						if (schedules != null && !schedules.isEmpty()) {
+							var ws = schedules.get(0); // giả sử 1 ca/1 ngày
+
+							var highlightRed = false;
+
+							if (ws.getCheckInTime() != null && ws.isComeLate()) {
+								// check trễ > 5 phút
+								if (ws.getTimeLateMinutes() > 5) {
+									highlightRed = true;
+								}
+							}
+
+							if (ws.getCheckOutTime() != null && ws.isEarlyLeave()) {
+								// check về sớm > 5 phút
+								if (ws.getEarlyLeaveMinutes() > 5) {
+									highlightRed = true;
+								}
+							}
+
+							if (highlightRed) {
+								lbl.setBackground(DANGER_RED);
+							} else {
+								// tô theo ký hiệu
+								switch (val) {
+								case "X": lbl.setBackground(new Color(200, 230, 201)); break;
+								case "P": lbl.setBackground(new Color(255, 235, 59)); break;
+								case "W": lbl.setBackground(new Color(179, 229, 252)); break;
+								case "L":
+								case "N":
+								case "T":
+									lbl.setBackground(CARD_WHITE); break;
+								default: lbl.setBackground(CARD_WHITE);
+								}
+							}
+
+						} else {
+							lbl.setBackground(CARD_WHITE);
+						}
+
+					} catch (Exception ex) {
+						ex.printStackTrace();
 						lbl.setBackground(CARD_WHITE);
-						break;
 					}
 				} else {
 					lbl.setBackground(CARD_WHITE);
@@ -331,16 +540,31 @@ public class AttendanceAdminPanel extends JPanel {
 				}
 
 				lbl.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 1, BORDER_COLOR));
+				lbl.setText(val);
 				return lbl;
 			}
 		};
 
-		// Áp dụng renderer cho cột ngày (từ cột 5 đến 35)
-		for (var i = 5; i < 36; i++) {
+
+
+
+		// Apply renderer cho các cột ngày
+		for (var i = 5; i < table.getColumnCount() - 5; i++) {
 			table.getColumnModel().getColumn(i).setCellRenderer(dayRenderer);
 		}
 
-		// Renderer cho cột tổng hợp: Màu cho CN Có/Không Lương
+
+		// apply chỉ cho cột ngày
+		for (var i = 5; i < table.getColumnCount() - 5; i++) {
+			table.getColumnModel().getColumn(i).setCellRenderer(dayRenderer);
+		}
+
+		// áp dụng renderer nhưng bảo vệ nếu chưa có đủ cột
+		var cols = t.getColumnCount();
+		for (var i = 5; i < Math.min(36, cols); i++) {
+			t.getColumnModel().getColumn(i).setCellRenderer(dayRenderer);
+		}
+
 		DefaultTableCellRenderer summaryRenderer = new DefaultTableCellRenderer() {
 			@Override
 			public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
@@ -351,12 +575,11 @@ public class AttendanceAdminPanel extends JPanel {
 				lbl.setForeground(TEXT_PRIMARY);
 				lbl.setBackground(CARD_WHITE);
 
-				// Màu cho cột CN Có Lương (giả sử cột 42-46) và Không Lương (48-51)
 				var colIdx = table.convertColumnIndexToModel(column);
-				if (colIdx >= 42 && colIdx <= 46) { // Tổng CN Có Lương
+				if (colIdx >= 42 && colIdx <= 46) {
 					lbl.setBackground(new Color(200, 230, 201));
 					lbl.setForeground(SUCCESS_GREEN);
-				} else if (colIdx >= 48 && colIdx <= 51) { // Tổng CN Không Lương
+				} else if (colIdx >= 48 && colIdx <= 51) {
 					lbl.setBackground(new Color(248, 215, 218));
 					lbl.setForeground(DANGER_RED);
 				}
@@ -364,14 +587,13 @@ public class AttendanceAdminPanel extends JPanel {
 				if (isSelected) {
 					lbl.setBackground(new Color(227, 242, 253));
 				}
-
 				lbl.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 1, BORDER_COLOR));
 				return lbl;
 			}
 		};
 
-		for (var i = 36; i < table.getColumnCount(); i++) {
-			table.getColumnModel().getColumn(i).setCellRenderer(summaryRenderer);
+		for (var i = 36; i < cols; i++) {
+			t.getColumnModel().getColumn(i).setCellRenderer(summaryRenderer);
 		}
 
 		t.setRowHeight(35);
@@ -392,11 +614,9 @@ public class AttendanceAdminPanel extends JPanel {
 		var btnDelete = createButton("Xóa Dòng", DANGER_RED, 130);
 		btnDelete.addActionListener(e -> deleteRow());
 
-		// Thêm nút mới để thể hiện nghiệp vụ: Duyệt chấm công
 		var btnApprove = createButton("Duyệt Chấm Công", SUCCESS_GREEN, 150);
 		btnApprove.addActionListener(e -> approveAttendance());
 
-		// Thêm nút Ký hiệu Chấm Công để mở dialog chi tiết
 		var btnLegend = createButton("Ký Hiệu Chấm Công", WARNING_ORANGE, 150);
 		btnLegend.addActionListener(e -> showLegendDialog());
 
@@ -408,13 +628,11 @@ public class AttendanceAdminPanel extends JPanel {
 	}
 
 	private void showLegendDialog() {
-		// Mở dialog hiển thị chi tiết ký hiệu chấm công
 		var dialog = new AttendanceLegendDialog(this);
 		dialog.setVisible(true);
 	}
 
 	private void approveAttendance() {
-		// Demo nghiệp vụ duyệt chấm công (giữ nguyên logic, chỉ thêm action)
 		var selectedRows = table.getSelectedRowCount();
 		if (selectedRows == 0) {
 			JOptionPane.showMessageDialog(this, "Vui lòng chọn nhân viên cần duyệt!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
@@ -467,4 +685,64 @@ public class AttendanceAdminPanel extends JPanel {
 			JOptionPane.showMessageDialog(this, "Lỗi xuất PDF: " + ex.getMessage());
 		}
 	}
+	private void openAttendanceForm(int row, int col) {
+		var employeeName = model.getValueAt(row, 2).toString();
+		var dateHeader = model.getColumnName(col); // ví dụ "01/11"
+
+		// Lấy employeeId từ tên
+		var empId = service.getEmployeeIdByName(employeeName);
+
+		// Lấy năm hiện tại từ combo
+		var selected = (String) cmbMonthYear.getSelectedItem();
+		var parts = selected.split("/");
+		var month = Integer.parseInt(parts[0]);
+		var year = Integer.parseInt(parts[1]);
+
+		// Tách ngày/tháng từ header ("01/11")
+		var headerParts = dateHeader.split("/");
+		var day = Integer.parseInt(headerParts[0]);
+		var monthFromHeader = Integer.parseInt(headerParts[1]);
+
+		// Dự phòng nếu tháng trong header khác tháng chọn (rất hiếm)
+		if (month != monthFromHeader) {
+			month = monthFromHeader;
+		}
+
+		// Tạo ngày chuẩn định dạng yyyy-MM-dd
+		var formattedDate = String.format("%04d-%02d-%02d", year, month, day);
+
+		// Lấy ca làm của nhân viên trong ngày
+		var shifts = service.getShiftsForEmployee(employeeName, formattedDate);
+
+		// Hiển thị form (chỉ xem, không nhập tay)
+		var dialog = new javax.swing.JDialog(SwingUtilities.getWindowAncestor(this),
+				"Lịch làm của " + employeeName + " (" + formattedDate + ")");
+		dialog.setLayout(new BorderLayout());
+
+		var formPanel = new AttendanceFormPanel(e -> {
+			JOptionPane.showMessageDialog(this,
+					"Đã xác nhận chấm công cho " + employeeName + " ngày " + formattedDate,
+					"Thông báo", JOptionPane.INFORMATION_MESSAGE);
+			dialog.dispose();
+		}, e -> dialog.dispose());
+
+		final var finalYear = year;
+		final var finalMonth = month;
+
+		formPanel.setOnDataChanged(() -> {
+			service.clearCache(finalYear, finalMonth);
+			updateTableHeaderAndData();
+		});
+
+		// Gửi danh sách ca làm để hiển thị
+		var dayStatusList = service.getDayWorkStatus(employeeName, formattedDate);
+		formPanel.showEmployeeSchedule(empId,employeeName, formattedDate, dayStatusList);
+
+		dialog.add(formPanel, BorderLayout.CENTER);
+		dialog.setSize(420, 400);
+		dialog.setLocationRelativeTo(this);
+		dialog.setVisible(true);
+	}
+
+
 }
